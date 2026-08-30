@@ -1,0 +1,142 @@
+# The List
+
+A household grocery list with purchase history and spending trends. Anyone in the
+house opens one URL, taps their name once, and adds things. No accounts, no
+passwords, no app store.
+
+Stack is deliberately the same shape as the practice tracker: Node + Postgres on
+Railway, vanilla PWA front end, GitHub push to deploy. No build step.
+
+---
+
+## 1. Deploy
+
+```bash
+git init && git add . && git commit -m "initial"
+gh repo create house-grocery --private --source=. --push
+```
+
+In Railway:
+
+1. New Project → Deploy from GitHub repo → pick `house-grocery`
+2. Add a **Postgres** database to the same project. `DATABASE_URL` is injected automatically.
+3. Set variables:
+   - `INGEST_SECRET` — any long random string
+   - `ANTHROPIC_API_KEY` — optional, see "Item names" below
+4. Generate a domain under Settings → Networking.
+5. Run the schema once:
+   ```bash
+   railway run npm run migrate
+   ```
+
+Then open the domain on every phone in the house and use **Share → Add to Home
+Screen**. This step matters more than anything else in this document. If it lives
+in a browser tab nobody will open it.
+
+---
+
+## 2. Loading purchase history
+
+Walmart's order-history CSV export is far better than parsing receipt emails:
+it has one row per line item with a stable `walmart_item_id`, so no fuzzy name
+matching is needed to know that two rows are the same product.
+
+```bash
+railway run node src/import-csv.js walmart-orders.csv
+railway run node src/rename-items.js      # optional, needs ANTHROPIC_API_KEY
+```
+
+Or upload from your phone:
+
+```
+POST /api/import?key=YOUR_INGEST_SECRET   (multipart form field: file)
+```
+
+The import is idempotent — orders and line items are keyed on
+`(order_number, item_id)`, so re-running the same file, or a fresh export that
+overlaps the last one, inserts only what's new. Pull a new export whenever you
+want the app caught up.
+
+### About the price column
+
+`item_line_price` is the **line total**, not the unit price. Verified against 33
+products that appear in the history at both quantity 1 and quantity 2: the
+qty-2 figure is exactly double the qty-1 figure. `purchases.unit_price` is a
+generated column that divides it out.
+
+### Groceries only
+
+About 20% of the spend in a year of orders is not food — floor tiles, pajamas,
+plush toys, cat litter, ibuprofen. `items.is_grocery` separates them, and the
+Need list, the quick-add grids and every spending number use groceries only.
+Search still finds everything, just ranked below the food.
+
+The flag is set by `src/rename-items.js`, which asks Claude per product rather
+than keyword-matching the name — a keyword sweep flags "GoGo squeeZ Toy Story
+Applesauce" as a toy. New products default to `true`, so the failure mode is a
+stray non-grocery showing up in your numbers, not food quietly vanishing from
+the list. Fix one with:
+
+```
+PATCH /api/items/:id/grocery   {"is_grocery": false}
+```
+
+Pass `?all=1` to `/api/trends/summary` to see everything including merchandise.
+
+### If you want it automatic later
+
+Hotmail/Outlook.com no longer accepts a plain username and password over IMAP —
+Microsoft has been retiring Basic Auth for IMAP/POP/SMTP, so polling the mailbox
+means an Azure app registration and OAuth refresh tokens. Not worth it for a
+grocery list. If manual CSV imports get annoying, the cheap version is an Outlook
+rule that forwards Walmart mail to an inbound-email webhook (Mailgun, Postmark,
+CloudMailin all have free tiers). But the CSV has better data than the emails do,
+so try living with the manual import first.
+
+## 3. Item names
+
+Receipts say `GREAT VALUE 2% REDUCED FAT MILK 1 GAL`. Your family says `milk`.
+Without a mapping layer the trends are meaningless, because every size and
+repackaging becomes a new product.
+
+Two passes handle this:
+
+1. `src/shorten.js` runs at import time — strips sizes, packaging blurb, and
+   store brands. Free, deterministic, gets maybe 70% of the way there.
+2. `src/rename-items.js` is a one-time batch pass that sends 40 products per
+   API call to Claude for the rest. About a dozen calls for a year of history,
+   and only new products afterwards.
+
+Without `ANTHROPIC_API_KEY` the app still works; names just stay at the
+deterministic version, which is usable but wordy.
+
+---
+
+## 4. What the family sees
+
+- **Need** — the open list. One tap on the box marks something bought.
+- **Add** — search first, then two grids: things you're probably running low on
+  (based on each item's own median gap between purchases) and things you buy
+  regularly that aren't due yet. Search covers the full history, which matters
+  because most of what goes in the cart is not a regular.
+- **Spending** — monthly totals, what the money actually goes to, and which
+  prices have moved.
+
+Adds made without signal are queued in the browser and flush when it reconnects,
+so a request made in the basement doesn't silently vanish.
+
+---
+
+## API
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/list` | Open list entries |
+| POST | `/api/list` | Add `{name, requested_by, qty, note}` |
+| POST | `/api/list/:id/bought` | Check off |
+| DELETE | `/api/list/:id` | Remove |
+| GET | `/api/suggestions` | Due-to-rebuy and regulars grids |
+| GET | `/api/search?q=` | Autocomplete |
+| GET | `/api/trends/summary` | Monthly spend, top items, price movers |
+| GET | `/api/trends/item/:id` | Price history for one product |
+| POST | `/api/import?key=` | Upload a Walmart CSV export |

@@ -1,0 +1,292 @@
+const $ = (s) => document.querySelector(s);
+const api = (p, opts) => fetch(`/api${p}`, opts).then((r) => r.json());
+const dollars = (n) => (n == null ? '' : `$${Number(n).toFixed(2)}`);
+
+let me = localStorage.getItem('me') || null;
+
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+/* --------------------------------------------------------- offline queue */
+
+function enqueue(entry) {
+  const q = JSON.parse(localStorage.getItem('queue') || '[]');
+  q.push(entry);
+  localStorage.setItem('queue', JSON.stringify(q));
+}
+
+async function flushQueue() {
+  const q = JSON.parse(localStorage.getItem('queue') || '[]');
+  if (!q.length) return;
+  localStorage.setItem('queue', '[]');
+  for (const entry of q) {
+    try {
+      await api('/list', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(entry)
+      });
+    } catch {
+      enqueue(entry);
+    }
+  }
+}
+
+/* ------------------------------------------------------------------- who */
+
+async function loadPeople() {
+  const people = await api('/people').catch(() => []);
+  const box = $('#who-list');
+  box.innerHTML = '';
+  people.forEach((p) => {
+    const b = document.createElement('button');
+    b.textContent = p.name;
+    b.onclick = () => setMe(p.name);
+    box.append(b);
+  });
+}
+
+function setMe(name) {
+  me = name;
+  localStorage.setItem('me', name);
+  $('#whoami').textContent = name;
+  $('#who-dialog').close();
+}
+
+$('#whoami').onclick = async () => { await loadPeople(); $('#who-dialog').showModal(); };
+
+$('#new-person-go').onclick = async () => {
+  const name = $('#new-person').value.trim();
+  if (!name) return;
+  await api('/people', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  $('#new-person').value = '';
+  setMe(name);
+};
+
+/* ------------------------------------------------------------------ tabs */
+
+document.querySelectorAll('.tab').forEach((tab) => {
+  tab.onclick = () => {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.remove('is-on'));
+    document.querySelectorAll('.view').forEach((v) => v.classList.remove('is-on'));
+    tab.classList.add('is-on');
+    $(`#view-${tab.dataset.view}`).classList.add('is-on');
+    ({ add: loadPicks, trends: loadTrends, list: loadList }[tab.dataset.view] || (() => {}))();
+  };
+});
+
+/* ------------------------------------------------------------------ list */
+
+async function loadList() {
+  const rows = await api('/list').catch(() => []);
+  const ul = $('#list');
+  ul.innerHTML = '';
+  $('#list-empty').hidden = rows.length > 0;
+
+  rows.forEach((r) => {
+    const li = document.createElement('li');
+    li.className = 'row';
+
+    const check = document.createElement('button');
+    check.className = 'check';
+    check.setAttribute('aria-label', `Mark ${r.name} bought`);
+    check.onclick = async () => {
+      li.classList.add('done');
+      await api(`/list/${r.id}/bought`, { method: 'POST' });
+      setTimeout(loadList, 400);
+    };
+
+    const body = document.createElement('div');
+    body.className = 'row-body';
+    body.innerHTML = '<div class="row-name"></div><div class="row-meta"></div>';
+    body.querySelector('.row-name').textContent = r.name;
+
+    const bits = [];
+    if (Number(r.qty) > 1) bits.push(`${r.qty}`);
+    bits.push(r.requested_by);
+    if (r.last_price) bits.push(`usually ${dollars(r.last_price)}`);
+    if (r.note) bits.push(r.note);
+    body.querySelector('.row-meta').textContent = bits.join(' \u00b7 ');
+
+    const x = document.createElement('button');
+    x.className = 'row-x';
+    x.textContent = '\u00d7';
+    x.setAttribute('aria-label', `Remove ${r.name}`);
+    x.onclick = async () => { await api(`/list/${r.id}`, { method: 'DELETE' }); loadList(); };
+
+    li.append(check, body, x);
+    ul.append(li);
+  });
+}
+
+/* ------------------------------------------------------------------- add */
+
+async function add({ item_id, name }, tile) {
+  if (!me) { await loadPeople(); $('#who-dialog').showModal(); return; }
+  const payload = { item_id, name, requested_by: me, qty: 1 };
+  if (tile) {
+    tile.classList.add('sweep', 'added');
+    setTimeout(() => tile.classList.remove('sweep'), 300);
+  }
+  try {
+    await api('/list', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    toast(`${name} added`);
+  } catch {
+    enqueue(payload);
+    toast(`${name} saved \u2014 will sync`);
+  }
+}
+
+function tile(it, flag) {
+  const b = document.createElement('button');
+  b.className = 'tile';
+  b.title = it.full_name || it.short_name;
+  b.innerHTML = '<div class="tile-name"></div><div class="tile-meta"></div>';
+  b.querySelector('.tile-name').textContent = it.short_name;
+
+  const meta = [];
+  if (it.last_price) meta.push(dollars(it.last_price));
+  if (it.days_since != null) meta.push(`${it.days_since}d ago`);
+  b.querySelector('.tile-meta').textContent = meta.join(' \u00b7 ');
+
+  if (flag && it.median_gap) {
+    const f = document.createElement('span');
+    f.className = 'flag';
+    f.textContent = `you buy this every ~${it.median_gap}d`;
+    b.append(f);
+  }
+  b.onclick = () => add({ item_id: it.id, name: it.short_name }, b);
+  return b;
+}
+
+async function loadPicks() {
+  const data = await api('/suggestions').catch(() => ({ due: [], regulars: [] }));
+
+  $('#due-head').hidden = !data.due.length;
+  $('#reg-head').hidden = !data.regulars.length;
+  $('#due').replaceChildren(...data.due.map((it) => tile(it, true)));
+  $('#regulars').replaceChildren(...data.regulars.map((it) => tile(it, false)));
+
+  if (!data.due.length && !data.regulars.length) {
+    $('#due').innerHTML =
+      '<p class="empty">No buying rhythm yet. Search above for anything you have bought before, or just type it in.</p>';
+  }
+}
+
+/* ---------------------------------------------------------------- search */
+
+let timer;
+$('#freeform').addEventListener('input', (e) => {
+  clearTimeout(timer);
+  const q = e.target.value.trim();
+  if (q.length < 2) return $('#matches').replaceChildren();
+  timer = setTimeout(async () => {
+    const hits = await api(`/search?q=${encodeURIComponent(q)}`).catch(() => []);
+    $('#matches').replaceChildren(
+      ...hits.map((h) => {
+        const li = document.createElement('li');
+        const b = document.createElement('button');
+        const strong = document.createElement('b');
+        strong.textContent = h.short_name;
+        const span = document.createElement('span');
+        span.textContent = h.last_price ? `  ${dollars(h.last_price)}` : '';
+        b.append(strong, span);
+        b.onclick = () => {
+          $('#freeform').value = '';
+          $('#matches').replaceChildren();
+          add({ item_id: h.id, name: h.short_name });
+        };
+        li.append(b);
+        return li;
+      })
+    );
+  }, 180);
+});
+
+async function submitFreeform() {
+  const input = $('#freeform');
+  const name = input.value.trim();
+  if (!name) return;
+  input.value = '';
+  $('#matches').replaceChildren();
+  await add({ name });
+}
+
+$('#freeform-go').onclick = submitFreeform;
+$('#freeform').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitFreeform(); });
+
+/* ---------------------------------------------------------------- trends */
+
+async function loadTrends() {
+  const data = await api('/trends/summary').catch(() => null);
+  if (!data) return;
+
+  const max = Math.max(...data.monthly.map((m) => Number(m.spend)), 1);
+  $('#spark').replaceChildren(
+    ...data.monthly.map((m) => {
+      const d = document.createElement('div');
+      d.style.height = `${Math.round((Number(m.spend) / max) * 100)}%`;
+      d.title = `${m.month}: ${dollars(m.spend)} over ${m.orders} orders`;
+      const s = document.createElement('span');
+      s.textContent = m.month.slice(5);
+      d.append(s);
+      return d;
+    })
+  );
+
+  $('#top').replaceChildren(
+    ...data.top.map((t) => {
+      const li = document.createElement('li');
+      const b = document.createElement('b');
+      b.textContent = t.short_name;
+      const s = document.createElement('span');
+      s.textContent = ` ${dollars(t.spend)} over ${t.trips} trips`;
+      li.append(b, s);
+      return li;
+    })
+  );
+
+  $('#cats').replaceChildren(
+    ...data.category.slice(0, 8).map((c) => {
+      const li = document.createElement('li');
+      li.innerHTML = '<span></span><span></span>';
+      li.children[0].textContent = c.category;
+      li.children[1].textContent = dollars(c.spend);
+      return li;
+    })
+  );
+
+  $('#movers').replaceChildren(
+    ...data.movers.map((m) => {
+      const li = document.createElement('li');
+      const a = document.createElement('span');
+      a.textContent = m.short_name;
+      const b = document.createElement('span');
+      b.className = Number(m.pct) > 0 ? 'up' : 'down';
+      b.textContent = `${Number(m.pct) > 0 ? '+' : ''}${m.pct}% \u00b7 ${dollars(m.now_price)}`;
+      li.append(a, b);
+      return li;
+    })
+  );
+}
+
+/* ------------------------------------------------------------------ boot */
+
+if (me) $('#whoami').textContent = me;
+window.addEventListener('online', flushQueue);
+flushQueue();
+loadList();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

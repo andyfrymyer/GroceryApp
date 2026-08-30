@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14241d">
+<title>The List</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<header class="bar">
+  <h1>The List</h1>
+  <button id="whoami" class="who">Who's this?</button>
+</header>
+
+<nav class="tabs">
+  <button class="tab is-on" data-view="list">Need</button>
+  <button class="tab" data-view="add">Add</button>
+  <button class="tab" data-view="trends">Spending</button>
+</nav>
+
+<main>
+  <!-- Need ------------------------------------------------------------- -->
+  <section id="view-list" class="view is-on">
+    <p id="list-empty" class="empty" hidden>Nothing on the list. Tap Add to put something on it.</p>
+    <ul id="list" class="list"></ul>
+  </section>
+
+  <!-- Add -------------------------------------------------------------- -->
+  <section id="view-add" class="view">
+    <div class="typebox">
+      <input id="freeform" type="text" placeholder="Type anything — milk, dog food, foil"
+             autocomplete="off" enterkeyhint="done">
+      <button id="freeform-go" class="go">Add</button>
+    </div>
+    <ul id="matches" class="matches"></ul>
+
+    <p class="section-head" id="due-head" hidden>Probably running low</p>
+    <div id="due" class="grid"></div>
+
+    <p class="section-head" id="reg-head" hidden>Bought regularly</p>
+    <div id="regulars" class="grid"></div>
+  </section>
+
+  <!-- Spending --------------------------------------------------------- -->
+  <section id="view-trends" class="view">
+    <div class="panel">
+      <p class="panel-head">What we spent by month</p>
+      <div id="spark" class="spark"></div>
+    </div>
+    <div class="panel">
+      <p class="panel-head">Where the money goes</p>
+      <ol id="top" class="rank"></ol>
+      <ul id="cats" class="movers"></ul>
+    </div>
+    <div class="panel">
+      <p class="panel-head">Prices that changed</p>
+      <ul id="movers" class="movers"></ul>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<dialog id="who-dialog">
+  <p class="dialog-head">Who's adding things?</p>
+  <div id="who-list" class="who-list"></div>
+  <div class="typebox">
+    <input id="new-person" type="text" placeholder="New name" autocomplete="off">
+    <button id="new-person-go" class="go">Save</button>
+  </div>
+</dialog>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>
