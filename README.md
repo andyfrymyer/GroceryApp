@@ -127,6 +127,23 @@ so a request made in the basement doesn't silently vanish.
 
 ---
 
+## Tests
+
+```bash
+npm test
+```
+
+Runs the whole app against an in-process Postgres ([pglite](https://github.com/electric-sql/pglite)),
+so there is no database to set up and nothing to clean up afterwards. It applies
+the real `db/schema.sql`, imports a Walmart-shaped CSV whose dates are relative
+to today, and drives every endpoint the front end calls — including the parts
+that are easy to get quietly wrong: that re-importing is idempotent, that
+`unit_price` divides the line total back out, that an abandoned product stops
+being suggested, and that demoting a product removes it from the spending
+numbers.
+
+---
+
 ## API
 
 | Method | Path | Purpose |
@@ -139,4 +156,7 @@ so a request made in the basement doesn't silently vanish.
 | GET | `/api/search?q=` | Autocomplete |
 | GET | `/api/trends/summary` | Monthly spend, top items, price movers |
 | GET | `/api/trends/item/:id` | Price history for one product |
+| PATCH | `/api/items/:id/grocery` | Flag a product in or out of the food numbers |
+| GET | `/api/people` | Names to pick from |
+| POST | `/api/people` | Add `{name}` |
 | POST | `/api/import?key=` | Upload a Walmart CSV export |

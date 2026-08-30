@@ -254,6 +254,8 @@ app.post('/api/import', upload.single('file'), wrap(async (req, res) => {
 
 app.get('/healthz', (_req, res) => res.send('ok'));
 
-app.listen(process.env.PORT || 3000, () =>
+const server = app.listen(process.env.PORT || 3000, () =>
   console.log(`listening on ${process.env.PORT || 3000}`)
 );
+
+export default server;

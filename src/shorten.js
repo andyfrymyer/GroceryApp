@@ -19,7 +19,10 @@ const BRANDS = [
 ];
 
 const SIZE = /,?\s*\(?\d+(\.\d+)?\s?-?\s?(fl\.?\s?oz|oz|lb|lbs|g|kg|ml|l|ct|count|pk|pack|gal|gallon|qt|pt|sq\.?\s?ft|inch(es)?|["”])\b\.?\)?/gi;
-const NOISE = /\b(made with no artificial flavors|no artificial flavors,? preservatives,? or dyes|naturally ripened|family size|big size|fridge pack|value pack|easy pour pouches|for easy dinner or dinner sides|ready to bake|fully cooked|lactose-?free|caffeine free|no sugar added|100%)\b/gi;
+const NOISE = /\b(made with no artificial flavors|no artificial flavors,? preservatives,? or dyes|naturally ripened|family size|big size|fridge pack|value pack|easy pour pouches|for easy dinner or dinner sides|ready to bake|fully cooked|lactose-?free|caffeine free|no sugar added)\b/gi;
+// Kept out of NOISE: a trailing \b cannot match after `%`, so it would never
+// fire in there. Only the literal 100% goes — "2%" is worth keeping on milk.
+const HUNDRED = /\b100\s?%/g;
 
 export function shortName(raw) {
   let s = String(raw)
@@ -31,7 +34,7 @@ export function shortName(raw) {
   const head = s.split(',')[0];
   s = head.length >= 8 ? head : s.replace(/,/g, ' ');
 
-  s = s.replace(SIZE, ' ').replace(NOISE, ' ');
+  s = s.replace(SIZE, ' ').replace(NOISE, ' ').replace(HUNDRED, ' ');
 
   for (const b of BRANDS) {
     const re = new RegExp(`(^|\\s)${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`, 'g');
@@ -43,10 +46,19 @@ export function shortName(raw) {
     .replace(/\s+/g, ' ')
     .trim();
 
-  // Don't return an empty or one-letter name — fall back to the original head.
+  // Don't return an empty or one-letter name — fall back to the original head,
+  // cleaned the same way, so the symbols stripped above don't come back with it.
   if (s.length < 3) {
-    s = String(raw).split(',')[0].toLowerCase().replace(/\s+/g, ' ').trim();
+    s = String(raw)
+      .replace(/[®™©\u200b]/g, '')
+      .split(',')[0]
+      .toLowerCase()
+      .replace(/[^a-z0-9%&\s-]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
+  // Last resort for a name that was nothing but symbols: something beats nothing.
+  if (!s) s = String(raw).trim().toLowerCase();
 
   // Cap at six words; long tails are always packaging blurb.
   const words = s.split(' ');
