@@ -44,6 +44,10 @@ app.get('/api/list', wrap(async (_req, res) => {
             COALESCE(i.short_name, le.free_text) AS name,
             i.full_name,
             COALESCE(i.category, 'other')        AS category,
+            -- Walmart's own catalog id, so the app can link straight to the
+            -- product instead of making anyone search for it again. Null for
+            -- entries typed by hand that no purchase has linked up yet.
+            i.walmart_item_id,
             le.qty, le.note, le.requested_by,
             (SELECT unit_price FROM purchases p
               WHERE p.item_id = i.id AND NOT p.canceled

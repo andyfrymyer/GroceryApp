@@ -143,6 +143,22 @@ test('an unknown name is kept as free text rather than dropped', async () => {
   await send(`/api/list/${added.body.id}`, 'DELETE');
 });
 
+test('list entries carry the walmart id, so the app can link at the product', async () => {
+  const added = await send('/api/list', 'POST',
+    { name: '2% reduced fat milk', requested_by: 'sam' });
+  const row = (await get('/api/list')).find((r) => r.id === added.body.id);
+  assert.equal(Number(row.walmart_item_id), 101, 'the id from the import comes back');
+  await send(`/api/list/${added.body.id}`, 'DELETE');
+});
+
+test('a hand-typed entry has no walmart id to link to', async () => {
+  const added = await send('/api/list', 'POST',
+    { name: 'birthday candles', requested_by: 'sam' });
+  const row = (await get('/api/list')).find((r) => r.id === added.body.id);
+  assert.equal(row.walmart_item_id, null, 'nothing to link at until a purchase links it up');
+  await send(`/api/list/${added.body.id}`, 'DELETE');
+});
+
 test('an entry with neither name nor item is rejected', async () => {
   const bad = await send('/api/list', 'POST', { requested_by: 'sam' });
   assert.equal(bad.status, 400);

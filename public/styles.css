@@ -66,6 +66,16 @@ main { padding: 0 16px 40px; }
 .row-body { flex: 1; min-width: 0; }
 .row-name { font-weight: 700; font-size: 18px; }
 .row-meta { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
+/* The name is the link to the product. Underline it enough to read as tappable
+   without turning a list of twelve things into a wall of blue. */
+.row-name a {
+  color: inherit; text-decoration: underline; text-decoration-thickness: 2px;
+  text-decoration-color: rgba(20, 36, 29, .25); text-underline-offset: 3px;
+}
+.row-name a:focus-visible {
+  outline: 3px solid var(--green); outline-offset: 3px; border-radius: 4px;
+}
+.row.done .row-name a { text-decoration-color: transparent; }
 .row-x {
   border: none; background: none; color: var(--ink-soft);
   font-size: 24px; line-height: 1; padding: 6px 4px; cursor: pointer;

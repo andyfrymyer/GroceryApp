@@ -2,6 +2,13 @@ const $ = (s) => document.querySelector(s);
 const api = (p, opts) => fetch(`/api${p}`, opts).then((r) => r.json());
 const dollars = (n) => (n == null ? '' : `$${Number(n).toFixed(2)}`);
 
+// Straight to the product Walmart already sold us, keyed on the catalog id the
+// import captured. Entries typed by hand have no id yet, so they fall back to
+// a search, which is still better than typing the name in again.
+const walmartURL = (r) => (r.walmart_item_id
+  ? `https://www.walmart.com/ip/${r.walmart_item_id}`
+  : `https://www.walmart.com/search?q=${encodeURIComponent(r.name)}`);
+
 let me = localStorage.getItem('me') || null;
 
 function toast(msg) {
@@ -108,7 +115,15 @@ async function loadList() {
     const body = document.createElement('div');
     body.className = 'row-body';
     body.innerHTML = '<div class="row-name"></div><div class="row-meta"></div>';
-    body.querySelector('.row-name').textContent = r.name;
+
+    const link = document.createElement('a');
+    link.href = walmartURL(r);
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = r.name;
+    link.setAttribute('aria-label',
+      r.walmart_item_id ? `${r.name} — open on Walmart` : `Search Walmart for ${r.name}`);
+    body.querySelector('.row-name').append(link);
 
     const bits = [];
     if (Number(r.qty) > 1) bits.push(`${r.qty}`);
