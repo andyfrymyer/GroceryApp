@@ -90,6 +90,48 @@
     } catch { return null; }
   }
 
+  // textContent glues adjacent nodes together with no separator, so a "Qty 1"
+  // sitting beside a review count reads as "Qty 156" — a real quantity of one
+  // becoming a hundred and fifty six. innerText does not save you either: it
+  // only breaks on block boundaries, and these are inline spans. So walk the
+  // text nodes and join them explicitly.
+  const textOf = (el) => {
+    try {
+      const parts = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = walk.nextNode())) {
+        const t = (n.nodeValue || '').trim();
+        if (t) parts.push(t);
+      }
+      return parts.join(' ');
+    } catch { return el.textContent || ''; }
+  };
+
+  // Walmart shows a per-unit price next to the line total, and not always in
+  // cents: "$1.06/oz" beside a real total of "$8.48". Taking the first dollar
+  // amount therefore recorded the unit price as the line total, which is the
+  // one number this whole app is built on. Skip anything with a /unit suffix.
+  const UNIT = /^\s*\/\s*(?:fl\s*)?(?:oz|ounce|lb|lbs|ea|each|ct|count|gal|qt|pt|l|ml|g|kg|sq\.?\s*ft|in)\b/i;
+  const priceIn = (text) => {
+    const re = /\$\s?(\d[\d,]*\.\d{2})/g;
+    let m;
+    while ((m = re.exec(text || '')) !== null) {
+      if (UNIT.test((text || '').slice(m.index + m[0].length))) continue;
+      return m[1].replace(/,/g, '');
+    }
+    return null;
+  };
+  // Returns null when the page never said a quantity, which is one of the two
+  // signals that separate a purchased line from a recommended product.
+  const qtyIn = (text) => {
+    // Bounded to three digits and refusing a trailing digit, so any glue that
+    // survives innerText cannot silently turn 1 into 156.
+    const m = (text || '').match(/\bQty\s*:?\s*(\d{1,3})(?!\d)/i)
+           || (text || '').match(/\bQuantity\s*:?\s*(\d{1,3})(?!\d)/i);
+    return m ? m[1] : null;
+  };
+
   const idsIn = (el) => new Set([...el.querySelectorAll('a[href*="/ip/"]')]
     .map((a) => itemIdFrom(a.getAttribute('href'))).filter(Boolean));
 
@@ -104,22 +146,14 @@
       el = el.parentElement;
       if (idsIn(el).size > 1) break;
       best = el;
-      if (/\$\s?\d/.test(el.textContent || '')) break;
+      // Stop on a real line total, not merely on any dollar sign: a box holding
+      // just "$1.06/oz" would otherwise end the climb one level short of the
+      // total sitting in the next sibling.
+      if (priceIn(textOf(el))) break;
     }
     return best || link.parentElement || link;
   }
 
-  const priceIn = (text) => {
-    // ¢/oz unit prices use ¢, so a $ match cannot pick one up by accident.
-    const m = (text || '').match(/\$\s?(\d[\d,]*\.\d{2})/);
-    return m ? m[1].replace(/,/g, '') : null;
-  };
-  // Returns null when the page never said a quantity, which is one of the two
-  // signals that separate a purchased line from a recommended product.
-  const qtyIn = (text) => {
-    const m = (text || '').match(/\bQty\s*:?\s*(\d+)/i) || (text || '').match(/\bQuantity\s*:?\s*(\d+)/i);
-    return m ? m[1] : null;
-  };
 
   function detectOrderNumber() {
     const body = document.body.innerText || '';
@@ -165,7 +199,7 @@
       const id = itemIdFrom(a.getAttribute('href'));
       if (!id) continue;
       const box = rowBoxFor(a);
-      const text = box.textContent || '';
+      const text = textOf(box);
       const name = (a.textContent || '').trim() || (box.querySelector('span,h3,h2')?.textContent || '').trim();
       if (!name) continue;
       const cand = { id, name, price: priceIn(text), qty: qtyIn(text) };
@@ -216,6 +250,11 @@
     // A product listing has no prices by design, so only flag this on an order.
     const noPrice = products ? 0 : [...found.values()].filter((f) => !f.price).length;
     if (noPrice) console.warn(`   ${noPrice} item(s) had no price — spending totals will be short for those.`);
+    // Nobody buys 20 of one grocery. A number that high is a parse artefact
+    // far more often than a real order, so say so rather than importing it quietly.
+    const odd = [...found.values()].filter((f) => Number(f.qty) > 20);
+    if (odd.length) console.warn(`   ${odd.length} item(s) show an implausible quantity — check the table above: ` +
+      odd.map((f) => `${f.name.slice(0, 24)} x${f.qty}`).join(', '));
     console.log(`   ${rows.length} row(s) collected so far. wm.save() when you are done.`);
     if (products) {
       console.log('   products mode: these import as searchable products with no price or date.');
@@ -271,7 +310,7 @@
       console.log('  href:', a.getAttribute('href'));
       console.log('  id  :', itemIdFrom(a.getAttribute('href')));
       console.log('  text:', JSON.stringify((a.textContent || '').trim().slice(0, 80)));
-      console.log('  box :', JSON.stringify((box.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200)));
+      console.log('  box :', JSON.stringify(textOf(box).trim().replace(/\s+/g, ' ').slice(0, 200)));
     });
     console.log('detected order number:', detectOrderNumber());
     console.log('detected order date  :', detectOrderDate());
