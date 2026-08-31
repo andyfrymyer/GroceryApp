@@ -113,11 +113,22 @@
   // amount therefore recorded the unit price as the line total, which is the
   // one number this whole app is built on. Skip anything with a /unit suffix.
   const UNIT = /^\s*\/\s*(?:fl\s*)?(?:oz|ounce|lb|lbs|ea|each|ct|count|gal|qt|pt|l|ml|g|kg|sq\.?\s*ft|in)\b/i;
+  // A discounted line reads "Qty 1  $1.00  from savings  $6.97  Was $7.97":
+  // the amount saved comes FIRST, so the naive first-dollar-amount rule bought
+  // a bag of Fritos for 51 cents. The paid price is the one that is neither a
+  // per-unit rate, nor the saving, nor the struck-through "Was".
+  const SAVING = /^\s*(?:\|\s*)?(?:from\s+savings|off\b|savings\b)/i;
+  const WAS = /\bwas\s*(?:\|\s*)?$/i;
   const priceIn = (text) => {
+    const t = text || '';
     const re = /\$\s?(\d[\d,]*\.\d{2})/g;
     let m;
-    while ((m = re.exec(text || '')) !== null) {
-      if (UNIT.test((text || '').slice(m.index + m[0].length))) continue;
+    while ((m = re.exec(t)) !== null) {
+      const after = t.slice(m.index + m[0].length);
+      const before = t.slice(0, m.index);
+      if (UNIT.test(after)) continue;     // $1.91/oz  — a rate, not a total
+      if (SAVING.test(after)) continue;   // $1.00 from savings — what you saved
+      if (WAS.test(before)) continue;     // Was $7.97 — the price before the cut
       return m[1].replace(/,/g, '');
     }
     return null;
