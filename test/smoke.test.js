@@ -291,6 +291,34 @@ test('people round-trip and adding the same name twice is safe', async () => {
   assert.equal(people.filter((p) => p.name === 'sam').length, 1);
 });
 
+/* ------------------------------------------------------- what's in there */
+
+test('stats report what has actually been imported', async () => {
+  const st = await get('/api/stats');
+  assert.ok(st.items > 0 && st.orders > 0 && st.purchases > 0);
+  assert.ok(st.months >= 1, 'at least one month of history');
+  for (const k of ['items', 'orders', 'purchases', 'months']) {
+    assert.equal(typeof st[k], 'number', `${k} is a number, not a string`);
+  }
+});
+
+test('top spending rows carry ids, so a non-grocery can be demoted from the app', async () => {
+  const { top } = await get('/api/trends/summary?all=1');
+  const tile = top.find((t) => t.short_name.includes('tile'));
+  assert.ok(tile, 'the floor tile is in the all=1 numbers');
+  assert.ok(tile.ids, 'row carries the ids behind the name');
+
+  const ids = String(tile.ids).split(',').filter(Boolean);
+  assert.ok(ids.length >= 1);
+  for (const id of ids) {
+    const res = await send(`/api/items/${id}/grocery`, 'PATCH', { is_grocery: false });
+    assert.equal(res.status, 200);
+  }
+  const after = await get('/api/trends/summary');
+  assert.ok(!after.top.some((t) => t.short_name.includes('tile')),
+    'demoting via the ids from this row removes it from the food numbers');
+});
+
 /* ------------------------------------------------------- import guardrails */
 
 test('a CSV with the wrong headers is refused, not silently ignored', async () => {

@@ -87,7 +87,7 @@ document.querySelectorAll('.tab').forEach((tab) => {
     document.querySelectorAll('.view').forEach((v) => v.classList.remove('is-on'));
     tab.classList.add('is-on');
     $(`#view-${tab.dataset.view}`).classList.add('is-on');
-    ({ add: loadPicks, trends: loadTrends, list: loadList }[tab.dataset.view] || (() => {}))();
+    ({ add: loadPicks, trends: () => { loadTrends(); showHeld(); }, list: loadList }[tab.dataset.view] || (() => {}))();
   };
 });
 
@@ -196,8 +196,18 @@ async function loadPicks() {
   $('#regulars').replaceChildren(...data.regulars.map((it) => tile(it, false)));
 
   if (!data.due.length && !data.regulars.length) {
-    $('#due').innerHTML =
-      '<p class="empty">No buying rhythm yet. Search above for anything you have bought before, or just type it in.</p>';
+    // These grids look broken on day one, so say which kind of empty this is.
+    // An item needs three purchases on different dates before it has a rhythm,
+    // and history only ever arrives by import.
+    const st = await api('/stats').catch(() => null);
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = !st || !st.purchases
+      ? 'Nothing imported yet, so there is no way to know what you are running low on. Import a Walmart order under Spending → Add to history. The list and search work fine without it.'
+      : `Not enough history yet — ${st.purchases} item${st.purchases === 1 ? '' : 's'} across ` +
+        `${st.orders} order${st.orders === 1 ? '' : 's'}. Something appears here once you have bought it ` +
+        'three times on different days. Search above finds anything you have ever bought.';
+    $('#due').replaceChildren(p);
   }
 }
 
@@ -249,8 +259,34 @@ async function loadTrends() {
   const data = await api('/trends/summary').catch(() => null);
   if (!data) return;
 
+  // A panel with a heading and nothing under it reads as broken. Each of these
+  // needs a different amount of history, so each says which it is waiting for.
+  const note = (sel, text) => {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = text;
+    $(sel).replaceChildren(p);
+  };
+  if (!data.monthly.length) {
+    note('#spark', 'Nothing imported yet — import a Walmart order below and the months fill in.');
+    note('#top', '');
+    note('#movers', '');
+    $('#cats').replaceChildren();
+    return;
+  }
+  if (!data.movers.length) {
+    note('#movers', 'A price needs four purchases before a trend means anything. Keep importing orders.');
+  }
+  // One month against itself is a full-height bar carrying no information.
+  // Say the number instead until there is something to compare it to.
+  if (data.monthly.length < 2) {
+    const m = data.monthly[0];
+    note('#spark', `${m.month}: ${dollars(m.spend)} over ${m.orders} order${m.orders === 1 ? '' : 's'}. ` +
+      'The shape appears once there are a few months to compare.');
+  }
+
   const max = Math.max(...data.monthly.map((m) => Number(m.spend)), 1);
-  $('#spark').replaceChildren(
+  if (data.monthly.length >= 2) $('#spark').replaceChildren(
     ...data.monthly.map((m) => {
       const d = document.createElement('div');
       d.style.height = `${Math.round((Number(m.spend) / max) * 100)}%`;
@@ -269,7 +305,26 @@ async function loadTrends() {
       b.textContent = t.short_name;
       const s = document.createElement('span');
       s.textContent = ` ${dollars(t.spend)} over ${t.trips} trips`;
-      li.append(b, s);
+
+      // Everything imports as a grocery on purpose, so the floor tiles and the
+      // cat litter show up here until someone says otherwise. This is that.
+      const no = document.createElement('button');
+      no.className = 'demote';
+      no.textContent = 'not food';
+      no.title = `Keep ${t.short_name} out of the grocery numbers`;
+      no.onclick = async () => {
+        no.disabled = true;
+        await Promise.all(String(t.ids || '').split(',').filter(Boolean).map((id) =>
+          api(`/items/${id}/grocery`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ is_grocery: false })
+          })));
+        toast(`${t.short_name} left out of the food numbers`);
+        loadTrends();
+      };
+
+      li.append(b, s, no);
       return li;
     })
   );
@@ -284,7 +339,7 @@ async function loadTrends() {
     })
   );
 
-  $('#movers').replaceChildren(
+  if (data.movers.length) $('#movers').replaceChildren(
     ...data.movers.map((m) => {
       const li = document.createElement('li');
       const a = document.createElement('span');
@@ -297,6 +352,79 @@ async function loadTrends() {
     })
   );
 }
+
+/* ---------------------------------------------------------------- import */
+/*
+ * Nothing in the app fed it before this: purchases only ever arrive through
+ * POST /api/import, which meant a terminal every time. The key gates that
+ * endpoint and is remembered per phone.
+ */
+
+async function showHeld() {
+  const st = await api('/stats').catch(() => null);
+  if (!st) return;
+  $('#held').textContent = st.purchases
+    ? `${st.purchases} line items across ${st.orders} order${st.orders === 1 ? '' : 's'}, ` +
+      `${st.months} month${st.months === 1 ? '' : 's'}.`
+    : 'Nothing imported yet.';
+}
+
+$('#ingest').value = localStorage.getItem('ingest') || '';
+$('#ingest').addEventListener('change', (e) =>
+  localStorage.setItem('ingest', e.target.value.trim()));
+
+$('#csv').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  // Clear it straight away, not at the end: picking the same file twice fires
+  // no change event, so an early return here would leave the picker dead until
+  // you chose something else. Which is exactly what happens after the "enter a
+  // key first" message, when the obvious next move is to pick that file again.
+  e.target.value = '';
+
+  const key = $('#ingest').value.trim();
+  const out = $('#import-out');
+  if (!key) {
+    out.className = 'hint bad';
+    out.textContent = 'Enter the import key first — it is the INGEST_SECRET set on the server.';
+    return;
+  }
+  localStorage.setItem('ingest', key);
+
+  out.className = 'hint';
+  out.textContent = `Reading ${file.name}...`;
+  const form = new FormData();
+  form.append('file', file);
+
+  try {
+    const res = await fetch(`/api/import?key=${encodeURIComponent(key)}`,
+      { method: 'POST', body: form });
+    const body = await res.json();
+    if (!res.ok) {
+      out.className = 'hint bad';
+      // The importer refuses a CSV whose headers it does not recognise, and
+      // says which columns it wanted. That message is worth showing in full.
+      out.textContent = res.status === 403
+        ? 'That import key was rejected.'
+        : (body.error || 'Import failed.');
+      return;
+    }
+    const bits = [];
+    if (body.orders) bits.push(`${body.orders} order${body.orders === 1 ? '' : 's'}`);
+    if (body.items) bits.push(`${body.items} new product${body.items === 1 ? '' : 's'}`);
+    if (body.purchases) bits.push(`${body.purchases} line item${body.purchases === 1 ? '' : 's'}`);
+    if (body.itemsOnly) bits.push(`${body.itemsOnly} searchable product${body.itemsOnly === 1 ? '' : 's'}`);
+    out.className = 'hint';
+    out.textContent = bits.length
+      ? `Imported ${bits.join(', ')}.` + (body.skipped ? ` ${body.skipped} row(s) skipped.` : '')
+      : 'Nothing new — everything in that file was already imported.';
+    showHeld();
+    loadTrends();
+  } catch {
+    out.className = 'hint bad';
+    out.textContent = 'Could not reach the server. Try again when you have signal.';
+  }
+});
 
 /* ------------------------------------------------------------------ boot */
 

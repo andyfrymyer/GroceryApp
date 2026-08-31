@@ -187,8 +187,12 @@ app.get('/api/trends/summary', wrap(async (req, res) => {
       GROUP BY 1 ORDER BY 1`
   );
   const top = await query(
+    // Grouped by name, not id, so every size of milk reads as one line. The
+    // ids come along because this list is where you notice a floor tile in
+    // among the food, and it is the only place to act on it.
     `SELECT i.short_name, COUNT(DISTINCT p.order_number) AS trips,
-            SUM(p.line_price)::numeric(10,2) AS spend
+            SUM(p.line_price)::numeric(10,2) AS spend,
+            string_agg(DISTINCT i.id::text, ',') AS ids
        FROM purchases p JOIN items i ON i.id = p.item_id
       WHERE NOT p.canceled ${G}
       GROUP BY i.short_name ORDER BY spend DESC LIMIT 15`
@@ -242,6 +246,20 @@ app.get('/api/trends/item/:id', wrap(async (req, res) => {
     [req.params.id]
   );
   res.json(rows);
+}));
+
+// What the database actually holds. The Add grids and the Spending tab are
+// empty until history is imported, and without this the app cannot tell the
+// difference between "nothing imported" and "not enough to see a pattern".
+app.get('/api/stats', wrap(async (_req, res) => {
+  const { rows } = await query(
+    `SELECT (SELECT count(*) FROM items)::int                       AS items,
+            (SELECT count(*) FROM orders)::int                      AS orders,
+            (SELECT count(*) FROM purchases WHERE NOT canceled)::int AS purchases,
+            (SELECT count(DISTINCT date_trunc('month', purchased_on))
+               FROM purchases WHERE NOT canceled)::int              AS months`
+  );
+  res.json(rows[0]);
 }));
 
 /* ------------------------------------------------------------ csv upload */

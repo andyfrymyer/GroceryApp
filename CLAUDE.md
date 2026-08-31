@@ -120,6 +120,20 @@ it found against the ones it needs. Keep that property: **anything that imports 
 must say so loudly.** `tools/walmart-export.js` and `src/import-csv.js` agree on a column
 list, and a test pins that contract — they drift silently otherwise.
 
+## What the app now does with all of the above
+
+The lessons above are built in, not just written down:
+
+- **Spending → Add to history** uploads a CSV from the phone. `POST /api/import`
+  existed from the start but nothing called it, so feeding the app meant a terminal.
+- **"not food"** on each spending row reaches `PATCH /api/items/:id/grocery`, which the
+  README documented as the fix but no UI could reach. `/api/trends/summary` returns the
+  ids behind each grouped name for this.
+- **Empty screens say which kind of empty they are** — nothing imported at all, versus
+  not enough history yet — using `GET /api/stats`. Without that, day one looks broken.
+- The importer's refusal message is rendered in full, so a bad CSV tells you which
+  columns it found and which it needed, on the phone.
+
 ## State as of this writing
 
 - `main` is the app as originally written.

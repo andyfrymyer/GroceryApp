@@ -156,7 +156,17 @@ deterministic version, which is usable but wordy.
   regularly that aren't due yet. Search covers the full history, which matters
   because most of what goes in the cart is not a regular.
 - **Spending** — monthly totals, what the money actually goes to, and which
-  prices have moved.
+  prices have moved. Also where history gets fed in: **Add to history** takes a
+  Walmart CSV straight from the phone, so keeping the app fed never needs a
+  terminal. It asks once for the `INGEST_SECRET` and remembers it per phone.
+  Each row in the spending list carries a **not food** button, which is the
+  in-app version of `PATCH /api/items/:id/grocery` — the fix for the floor tile
+  that lands in your grocery numbers because everything imports as a grocery.
+
+Each of those screens says which kind of empty it is when it has nothing to show:
+nothing imported at all, or not enough history yet. The Add grids need an item
+bought three times on different days before it has a rhythm, and price movers
+need four purchases, so a single imported order legitimately fills neither.
 
 Adds made without signal are queued in the browser and flush when it reconnects,
 so a request made in the basement doesn't silently vanish.
@@ -196,3 +206,4 @@ numbers.
 | GET | `/api/people` | Names to pick from |
 | POST | `/api/people` | Add `{name}` |
 | POST | `/api/import?key=` | Upload a Walmart CSV export |
+| GET | `/api/stats` | Counts behind the empty states: items, orders, purchases, months |
