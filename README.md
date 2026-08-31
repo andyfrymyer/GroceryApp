@@ -46,6 +46,39 @@ railway run node src/import-csv.js walmart-orders.csv
 railway run node src/rename-items.js      # optional, needs ANTHROPIC_API_KEY
 ```
 
+### If there is no export to download
+
+Walmart does not always offer the order history as a file. `tools/walmart-export.js`
+builds one from the order pages you can already see:
+
+1. Open **one order's detail page**, signed in. Order number and date belong to the
+   order rather than the line item, so one order at a time keeps them straight.
+2. DevTools (F12) → Console → paste the whole file → Enter.
+3. `wm.grab()` — it prints what it found. Correct it if the detection missed:
+   `wm.grab({ order: '200012345678', date: '2026-08-15' })`
+4. Repeat across orders; rows accumulate in `localStorage`.
+5. `wm.save()` downloads `walmart-orders.csv`, ready for the importer above.
+   `wm.status()` reports what is collected, `wm.debug()` dumps what the page looks
+   like when a grab comes back empty.
+
+It reads the catalog id out of each product link, which is the one field the order
+page never shows and the whole schema keys on.
+
+**To make everything you have ever bought searchable** without visiting every order,
+open a page that lists your purchases — "Buy it again", purchase history — and run
+`wm.grab({ products: true })`, paging through. Those import as products with no order
+attached: findable in search, carrying no price or purchase date until an order for
+them is imported. That is enough because `/api/search` reads `items`, joining
+`purchases` only to decorate a hit with its last price, and sorting those `NULLS LAST`.
+
+A CSV whose headers the importer does not recognise is now refused outright, naming
+what it found and what it needed. It used to parse cleanly, match nothing, and report
+success. Line items with neither a price nor a
+quantity are ignored, since that is what a recommendation carousel looks like.
+
+Walmart's markup will change eventually. When it does, `wm.debug()` prints what the
+script sees, which is usually enough to spot what moved.
+
 Or upload from your phone:
 
 ```
@@ -114,16 +147,46 @@ deterministic version, which is usable but wordy.
 
 ## 4. What the family sees
 
-- **Need** — the open list. One tap on the box marks something bought.
+- **Need** — the open list. One tap on the box marks something bought. Tapping the
+  name opens that product on Walmart: imported items link straight to the exact
+  product by `walmart_item_id`, and anything typed by hand falls back to a search
+  until a purchase links it up.
 - **Add** — search first, then two grids: things you're probably running low on
   (based on each item's own median gap between purchases) and things you buy
   regularly that aren't due yet. Search covers the full history, which matters
   because most of what goes in the cart is not a regular.
 - **Spending** — monthly totals, what the money actually goes to, and which
-  prices have moved.
+  prices have moved. Also where history gets fed in: **Add to history** takes a
+  Walmart CSV straight from the phone, so keeping the app fed never needs a
+  terminal. It asks once for the `INGEST_SECRET` and remembers it per phone.
+  Each row in the spending list carries a **not food** button, which is the
+  in-app version of `PATCH /api/items/:id/grocery` — the fix for the floor tile
+  that lands in your grocery numbers because everything imports as a grocery.
+
+Each of those screens says which kind of empty it is when it has nothing to show:
+nothing imported at all, or not enough history yet. The Add grids need an item
+bought three times on different days before it has a rhythm, and price movers
+need four purchases, so a single imported order legitimately fills neither.
 
 Adds made without signal are queued in the browser and flush when it reconnects,
 so a request made in the basement doesn't silently vanish.
+
+---
+
+## Tests
+
+```bash
+npm test
+```
+
+Runs the whole app against an in-process Postgres ([pglite](https://github.com/electric-sql/pglite)),
+so there is no database to set up and nothing to clean up afterwards. It applies
+the real `db/schema.sql`, imports a Walmart-shaped CSV whose dates are relative
+to today, and drives every endpoint the front end calls — including the parts
+that are easy to get quietly wrong: that re-importing is idempotent, that
+`unit_price` divides the line total back out, that an abandoned product stops
+being suggested, and that demoting a product removes it from the spending
+numbers.
 
 ---
 
@@ -139,4 +202,8 @@ so a request made in the basement doesn't silently vanish.
 | GET | `/api/search?q=` | Autocomplete |
 | GET | `/api/trends/summary` | Monthly spend, top items, price movers |
 | GET | `/api/trends/item/:id` | Price history for one product |
+| PATCH | `/api/items/:id/grocery` | Flag a product in or out of the food numbers |
+| GET | `/api/people` | Names to pick from |
+| POST | `/api/people` | Add `{name}` |
 | POST | `/api/import?key=` | Upload a Walmart CSV export |
+| GET | `/api/stats` | Counts behind the empty states: items, orders, purchases, months |

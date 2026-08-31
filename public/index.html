@@ -59,6 +59,21 @@
       <p class="panel-head">Prices that changed</p>
       <ul id="movers" class="movers"></ul>
     </div>
+
+    <!-- Everything above is empty until an order is imported, and nothing in
+         the app imports one. This is that. -->
+    <div class="panel">
+      <p class="panel-head">Add to history</p>
+      <p id="held" class="hint"></p>
+      <div class="typebox">
+        <input id="ingest" type="password" placeholder="Import key" autocomplete="off">
+      </div>
+      <label class="filebtn">
+        <input id="csv" type="file" accept=".csv,text/csv" hidden>
+        <span>Choose a Walmart CSV</span>
+      </label>
+      <p id="import-out" class="hint"></p>
+    </div>
   </section>
 </main>
 

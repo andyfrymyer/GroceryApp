@@ -12,8 +12,11 @@ if (process.env.PGLITE_TEST) {
     connectionString: process.env.DATABASE_URL,
     ssl: process.env.PGSSL === 'disable' ? false : { rejectUnauthorized: false }
   });
-  impl = { query: (t, p) => pool.query(t, p), end: () => pool.end() };
+  // pg runs multi-statement SQL fine over the simple query protocol, so exec is
+  // just query here. pglite needs its own entry point for it, hence the split.
+  impl = { query: (t, p) => pool.query(t, p), exec: (t) => pool.query(t), end: () => pool.end() };
 }
 
 export const pool = impl;
 export const query = impl.query;
+export const exec = impl.exec;

@@ -66,6 +66,16 @@ main { padding: 0 16px 40px; }
 .row-body { flex: 1; min-width: 0; }
 .row-name { font-weight: 700; font-size: 18px; }
 .row-meta { font-size: 13px; color: var(--ink-soft); margin-top: 2px; }
+/* The name is the link to the product. Underline it enough to read as tappable
+   without turning a list of twelve things into a wall of blue. */
+.row-name a {
+  color: inherit; text-decoration: underline; text-decoration-thickness: 2px;
+  text-decoration-color: rgba(20, 36, 29, .25); text-underline-offset: 3px;
+}
+.row-name a:focus-visible {
+  outline: 3px solid var(--green); outline-offset: 3px; border-radius: 4px;
+}
+.row.done .row-name a { text-decoration-color: transparent; }
 .row-x {
   border: none; background: none; color: var(--ink-soft);
   font-size: 24px; line-height: 1; padding: 6px 4px; cursor: pointer;
@@ -166,3 +176,27 @@ dialog::backdrop { background: rgba(20,36,29,.5); }
 .tile.added .flag { color: rgba(255,255,255,.9); }
 .matches li button b { font-weight: 700; }
 .matches li button span { color: var(--ink-soft); font-size: 13px; }
+
+/* ------------------------------------------------------- history & flags */
+.hint { font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; }
+/* The importer's refusal lists the columns it found against the ones it
+   needed, over several lines. Collapsing that into one run-on line loses the
+   only part that tells you what to fix. */
+.hint.bad { color: var(--amber); font-weight: 650; white-space: pre-line; }
+.filebtn { display: block; }
+.filebtn span {
+  display: block; text-align: center; min-height: var(--tap); line-height: calc(var(--tap) - 4px);
+  border: 2px dashed var(--line); border-radius: 14px;
+  font-weight: 650; cursor: pointer;
+}
+.filebtn:focus-within span { outline: 3px solid var(--green); outline-offset: 2px; }
+
+/* Sits on the spending list, which is where a floor tile among the food is
+   actually noticed. Quiet until you go looking for it. */
+.rank .demote {
+  border: 2px solid var(--line); background: transparent; color: var(--ink-soft);
+  border-radius: 999px; padding: 1px 9px; margin-left: 8px;
+  font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
+  white-space: nowrap;
+}
+.rank .demote:hover, .rank .demote:focus-visible { color: var(--ink); }

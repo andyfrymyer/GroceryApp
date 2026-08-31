@@ -37,6 +37,28 @@ function parseCSV(text) {
     .map((r) => Object.fromEntries(header.map((h, i) => [h, r[i] ?? ''])));
 }
 
+// The whole file is keyed on these names. A CSV with different headers used to
+// parse cleanly, match nothing, and report success while importing zero rows —
+// the worst failure this script had, because it looked like it worked.
+const EXPECTED = [
+  'order_number', 'order_date', 'item_name',
+  'walmart_item_id', 'quantity', 'item_line_price'
+];
+
+function checkColumns(rows) {
+  const cols = rows.length ? Object.keys(rows[0]) : [];
+  if (!cols.includes('item_name')) {
+    throw new Error(
+      'This does not look like a Walmart order export.\n' +
+      `  columns found:  ${cols.join(', ') || '(none)'}\n` +
+      `  columns needed: ${EXPECTED.join(', ')}\n` +
+      'Headers must be lowercase with underscores. tools/walmart-export.js writes\n' +
+      'them correctly if you are building the file from the order pages.'
+    );
+  }
+  return EXPECTED.filter((c) => !cols.includes(c));
+}
+
 const num = (v) => {
   const n = Number(String(v).replace(/[$,]/g, '').trim());
   return Number.isFinite(n) ? n : null;
@@ -45,7 +67,9 @@ const bool = (v) => String(v).toLowerCase() === 'true';
 
 export async function importCSV(filePath, { onProgress } = {}) {
   const rows = parseCSV(fs.readFileSync(filePath, 'utf8'));
-  const stats = { orders: 0, purchases: 0, items: 0, skipped: 0 };
+  const missing = checkColumns(rows);
+  if (missing.length) console.warn(`Note: no ${missing.join(', ')} column — those fields stay empty.`);
+  const stats = { orders: 0, purchases: 0, items: 0, itemsOnly: 0, skipped: 0 };
 
   // ---- orders ------------------------------------------------------------
   const seen = new Set();
@@ -72,9 +96,18 @@ export async function importCSV(filePath, { onProgress } = {}) {
 
   // ---- items + purchases -------------------------------------------------
   for (const r of rows) {
-    if (!r.item_name || !r.order_number) { stats.skipped++; continue; }
+    if (!r.item_name) { stats.skipped++; continue; }
 
     const wid = r.walmart_item_id ? num(r.walmart_item_id) : null;
+
+    // A row with a product but no order still earns a place in items, which is
+    // all /api/search reads — it joins purchases only to show a price and a
+    // date, and sorts those NULLS LAST. So anything ever bought stays findable
+    // even when the order it came from was never captured. A catalog id is
+    // required for this, so a malformed row cannot quietly become a product.
+    const productOnly = !r.order_number;
+    if (productOnly && !wid) { stats.skipped++; continue; }
+
     let itemId;
 
     if (wid) {
@@ -100,6 +133,8 @@ export async function importCSV(filePath, { onProgress } = {}) {
         stats.items++;
       }
     }
+
+    if (productOnly) { stats.itemsOnly++; continue; }
 
     const res = await query(
       `INSERT INTO purchases (order_number, item_id, qty, line_price, purchased_on, canceled)
@@ -131,5 +166,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     `Imported: ${stats.orders} new orders, ${stats.items} new products, ` +
     `${stats.purchases} new line items (${stats.skipped} rows skipped).`
   );
+  if (stats.itemsOnly) {
+    console.log(`  ${stats.itemsOnly} product(s) had no order attached — searchable, but they`);
+    console.log('  carry no price or purchase date until an order for them is imported.');
+  }
   await pool.end();
 }
