@@ -114,7 +114,10 @@ deterministic version, which is usable but wordy.
 
 ## 4. What the family sees
 
-- **Need** — the open list. One tap on the box marks something bought.
+- **Need** — the open list. One tap on the box marks something bought. Tapping the
+  name opens that product on Walmart: imported items link straight to the exact
+  product by `walmart_item_id`, and anything typed by hand falls back to a search
+  until a purchase links it up.
 - **Add** — search first, then two grids: things you're probably running low on
   (based on each item's own median gap between purchases) and things you buy
   regularly that aren't due yet. Search covers the full history, which matters
