@@ -46,6 +46,28 @@ railway run node src/import-csv.js walmart-orders.csv
 railway run node src/rename-items.js      # optional, needs ANTHROPIC_API_KEY
 ```
 
+### If there is no export to download
+
+Walmart does not always offer the order history as a file. `tools/walmart-export.js`
+builds one from the order pages you can already see:
+
+1. Open **one order's detail page**, signed in. Order number and date belong to the
+   order rather than the line item, so one order at a time keeps them straight.
+2. DevTools (F12) → Console → paste the whole file → Enter.
+3. `wm.grab()` — it prints what it found. Correct it if the detection missed:
+   `wm.grab({ order: '200012345678', date: '2026-08-15' })`
+4. Repeat across orders; rows accumulate in `localStorage`.
+5. `wm.save()` downloads `walmart-orders.csv`, ready for the importer above.
+   `wm.status()` reports what is collected, `wm.debug()` dumps what the page looks
+   like when a grab comes back empty.
+
+It reads the catalog id out of each product link, which is the one field the order
+page never shows and the whole schema keys on. Line items with neither a price nor a
+quantity are ignored, since that is what a recommendation carousel looks like.
+
+Walmart's markup will change eventually. When it does, `wm.debug()` prints what the
+script sees, which is usually enough to spot what moved.
+
 Or upload from your phone:
 
 ```

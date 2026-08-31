@@ -291,6 +291,46 @@ test('people round-trip and adding the same name twice is safe', async () => {
   assert.equal(people.filter((p) => p.name === 'sam').length, 1);
 });
 
+/* -------------------------------------------------------- scraper contract */
+
+test('the browser extractor emits columns this importer actually reads', async () => {
+  // tools/walmart-export.js builds a CSV by hand, so its header list and the
+  // importer have to stay in step. A silent drift here imports nothing.
+  const tool = fs.readFileSync(path.join(dir, '..', 'tools', 'walmart-export.js'), 'utf8');
+  const cols = tool
+    .match(/const COLUMNS = \[([\s\S]*?)\];/)[1]
+    .match(/'([a-z_]+)'/g).map((q) => q.replace(/'/g, ''));
+
+  for (const required of ['order_number', 'order_date', 'item_name',
+                          'walmart_item_id', 'quantity', 'item_line_price']) {
+    assert.ok(cols.includes(required), `extractor must emit ${required}`);
+  }
+
+  // Round-trip a file in exactly the shape the extractor writes.
+  const row = {
+    order_number: '200099887766', order_date: '2026-08-20', order_type: '',
+    fulfillment: '', canceled: 'false',
+    item_name: 'Great Value Organic Honey, 12 oz', walmart_item_id: '55512345',
+    quantity: '2', item_line_price: '9.44',
+    order_subtotal: '', order_savings: '', order_tax: '',
+    driver_tip: '', order_total: '', order_total_with_tip: ''
+  };
+  const esc = (v) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  const file = path.join(os.tmpdir(), `extractor-shape-${process.pid}.csv`);
+  fs.writeFileSync(file, cols.join(',') + '\n' + cols.map((c) => esc(row[c])).join(',') + '\n');
+
+  const stats = await importCSV(file);
+  fs.rmSync(file, { force: true });
+  assert.equal(stats.skipped, 0, 'no row is silently dropped');
+  assert.equal(stats.purchases, 1);
+
+  const { rows } = await pool.query(
+    'SELECT walmart_item_id, qty, line_price, unit_price FROM purchases p ' +
+    'JOIN items i ON i.id = p.item_id WHERE i.walmart_item_id = 55512345');
+  assert.equal(rows.length, 1, 'the catalog id survives the round trip');
+  assert.equal(Number(rows[0].unit_price), 4.72, 'line total still divides by quantity');
+});
+
 /* ------------------------------------------------------------------ upload */
 
 test('CSV upload rejects a bad key', async () => {
