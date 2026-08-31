@@ -62,7 +62,18 @@ builds one from the order pages you can already see:
    like when a grab comes back empty.
 
 It reads the catalog id out of each product link, which is the one field the order
-page never shows and the whole schema keys on. Line items with neither a price nor a
+page never shows and the whole schema keys on.
+
+**To make everything you have ever bought searchable** without visiting every order,
+open a page that lists your purchases — "Buy it again", purchase history — and run
+`wm.grab({ products: true })`, paging through. Those import as products with no order
+attached: findable in search, carrying no price or purchase date until an order for
+them is imported. That is enough because `/api/search` reads `items`, joining
+`purchases` only to decorate a hit with its last price, and sorting those `NULLS LAST`.
+
+A CSV whose headers the importer does not recognise is now refused outright, naming
+what it found and what it needed. It used to parse cleanly, match nothing, and report
+success. Line items with neither a price nor a
 quantity are ignored, since that is what a recommendation carousel looks like.
 
 Walmart's markup will change eventually. When it does, `wm.debug()` prints what the

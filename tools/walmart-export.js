@@ -13,9 +13,16 @@
  *   3. Run:  wm.grab()
  *      It prints what it found. If the order number or date came out wrong:
  *          wm.grab({ order: '200012345678', date: '2026-08-15' })
- *   4. Repeat for every order you want. Rows accumulate across pages.
+*   4. Repeat for every order you want. Rows accumulate across pages.
  *   5. When done:  wm.save()      downloads walmart-orders.csv
  *      or          wm.copy()      copies it (then paste into a file)
+ *
+ *   TO MAKE EVERYTHING YOU HAVE EVER BOUGHT SEARCHABLE, without visiting every
+ *   order: open a page that lists things you have purchased ("Buy it again",
+ *   purchase history), then run
+ *       wm.grab({ products: true })
+ *   and page through. Those import as searchable products carrying no price or
+ *   purchase date, which is all /api/search needs.
  *
  *   wm.status()  what is collected so far
  *   wm.debug()   dump what the page looks like, when grab() finds nothing
@@ -132,9 +139,18 @@
     return null;
   }
 
+  /**
+   * grab()          an order page: full line items, with order number and date
+   * grab({products:true})   any page listing things you have bought ("Buy it
+   *                 again", purchase history). No order, no price, no date —
+   *                 just the product and its catalog id, which is all search
+   *                 needs. Use it to make everything you have ever bought
+   *                 findable without visiting every order page.
+   */
   function grab(opts = {}) {
-    const order = opts.order || detectOrderNumber();
-    const date = normalizeDate(opts.date) || detectOrderDate();
+    const products = opts.products === true;
+    const order = products ? '' : (opts.order || detectOrderNumber());
+    const date = products ? '' : (normalizeDate(opts.date) || detectOrderDate());
 
     const links = [...document.querySelectorAll('a[href*="/ip/"]')];
     if (!links.length) {
@@ -153,9 +169,10 @@
       const name = (a.textContent || '').trim() || (box.querySelector('span,h3,h2')?.textContent || '').trim();
       if (!name) continue;
       const cand = { id, name, price: priceIn(text), qty: qtyIn(text) };
-      // Carousels ("You might also like") link to /ip/ as well. Anything the
-      // page gave neither a price nor a quantity was not in this order.
-      if (!cand.price && !cand.qty) { rejected.push(name); continue; }
+      // Carousels ("You might also like") link to /ip/ as well. On an order page
+      // anything with neither a price nor a quantity was not in the order. A
+      // product listing has neither by nature, so the test cannot apply there.
+      if (!products && !cand.price && !cand.qty) { rejected.push(name); continue; }
       const prev = found.get(id);
       if (!prev || (!prev.price && cand.price) || cand.name.length > prev.name.length) found.set(id, cand);
     }
@@ -169,7 +186,12 @@
     const before = rows.length;
     let skipped = 0;
     for (const it of found.values()) {
-      if (rows.some((r) => r.order_number === order && r.walmart_item_id === it.id)) { skipped++; continue; }
+      // In products mode one row per product is enough; an order page may later
+      // add the same product again with a real order attached, which is fine.
+      const dupe = products
+        ? rows.some((r) => !r.order_number && r.walmart_item_id === it.id)
+        : rows.some((r) => r.order_number === order && r.walmart_item_id === it.id);
+      if (dupe) { skipped++; continue; }
       rows.push({
         order_number: order || '', order_date: date || '',
         order_type: '', fulfillment: '', canceled: 'false',
@@ -181,16 +203,26 @@
     }
     store(rows);
 
-    console.log(`%cGrabbed ${rows.length - before} line item(s)` + (skipped ? ` (${skipped} already had)` : ''),
+    console.log(`%cGrabbed ${rows.length - before} ${products ? 'product(s)' : 'line item(s)'}` + (skipped ? ` (${skipped} already had)` : ''),
       'color:#1f6f45;font-weight:bold');
-    console.log(`   order_number: ${order || '(MISSING — rerun with { order: "..." })'}`);
-    console.log(`   order_date:   ${date || '(MISSING — rerun with { date: "YYYY-MM-DD" })'}`);
+    if (products) {
+      console.log('   products mode — no order number or date wanted');
+    } else {
+      console.log(`   order_number: ${order || '(MISSING — rerun with { order: "..." })'}`);
+      console.log(`   order_date:   ${date || '(MISSING — rerun with { date: "YYYY-MM-DD" })'}`);
+    }
     console.table([...found.values()].map((f) => ({ name: f.name.slice(0, 48), id: f.id, qty: f.qty || '1', price: f.price })));
     if (rejected.length) console.log(`   ignored ${rejected.length} link(s) with no price or qty (recommendations, ads): ${rejected.slice(0, 3).join(', ')}`);
-    const noPrice = [...found.values()].filter((f) => !f.price).length;
+    // A product listing has no prices by design, so only flag this on an order.
+    const noPrice = products ? 0 : [...found.values()].filter((f) => !f.price).length;
     if (noPrice) console.warn(`   ${noPrice} item(s) had no price — spending totals will be short for those.`);
     console.log(`   ${rows.length} row(s) collected so far. wm.save() when you are done.`);
-    if (!order || !date) console.warn('   Rows with a missing order number or date will be SKIPPED on import.');
+    if (products) {
+      console.log('   products mode: these import as searchable products with no price or date.');
+    } else if (!order || !date) {
+      console.warn('   Missing an order number or date. Rerun with { order: "...", date: "YYYY-MM-DD" },');
+      console.warn('   or use wm.grab({ products: true }) to keep them as searchable products.');
+    }
   }
 
   const esc = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));

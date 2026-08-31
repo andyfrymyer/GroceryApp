@@ -291,6 +291,56 @@ test('people round-trip and adding the same name twice is safe', async () => {
   assert.equal(people.filter((p) => p.name === 'sam').length, 1);
 });
 
+/* ------------------------------------------------------- import guardrails */
+
+test('a CSV with the wrong headers is refused, not silently ignored', async () => {
+  const file = path.join(os.tmpdir(), `wrong-headers-${process.pid}.csv`);
+  fs.writeFileSync(file,
+    'Order Number,Order Date,Product Name,Item ID,Qty,Price\n' +
+    '"200012345678","2026-08-01","Great Value 2% Milk","101","1","$3.98"\n');
+
+  await assert.rejects(
+    () => importCSV(file),
+    (err) => {
+      assert.match(err.message, /does not look like a Walmart order export/);
+      assert.match(err.message, /Product Name/, 'says what it found');
+      assert.match(err.message, /item_name/, 'says what it needed');
+      return true;
+    },
+    'used to report success while importing nothing'
+  );
+  fs.rmSync(file, { force: true });
+});
+
+test('a product with no order is still imported, so search can find it', async () => {
+  const file = path.join(os.tmpdir(), `products-only-${process.pid}.csv`);
+  fs.writeFileSync(file,
+    'order_number,order_date,item_name,walmart_item_id,quantity,item_line_price\n' +
+    ',,"Bertolli Extra Virgin Olive Oil, 25.5 oz",77712345,,\n');
+
+  const stats = await importCSV(file);
+  fs.rmSync(file, { force: true });
+  assert.equal(stats.itemsOnly, 1, 'counted as a product with no order');
+  assert.equal(stats.purchases, 0, 'and no purchase invented for it');
+
+  const hits = await get('/api/search?q=olive%20oil');
+  assert.ok(hits.some((h) => h.full_name.includes('Bertolli')), 'findable in search');
+  const hit = hits.find((h) => h.full_name.includes('Bertolli'));
+  assert.equal(hit.last_price, null, 'no price until an order for it is imported');
+  assert.equal(hit.last_bought, null, 'and no purchase date');
+});
+
+test('a row with neither an order nor a catalog id is still skipped', async () => {
+  const file = path.join(os.tmpdir(), `junk-${process.pid}.csv`);
+  fs.writeFileSync(file,
+    'order_number,order_date,item_name,walmart_item_id,quantity,item_line_price\n' +
+    ',,"  ",,,\n,,"Mystery Row",,,\n');
+  const stats = await importCSV(file);
+  fs.rmSync(file, { force: true });
+  assert.equal(stats.skipped, 2, 'no catalog id means no product invented');
+  assert.equal(stats.itemsOnly, 0);
+});
+
 /* -------------------------------------------------------- scraper contract */
 
 test('the browser extractor emits columns this importer actually reads', async () => {
